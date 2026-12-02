@@ -19,6 +19,8 @@ export const GRADIENTS: Record<string, [string, string, string]> = {
 export interface RenderSources {
   screen: CanvasImageSource
   camera: CanvasImageSource | null
+  /** Camera frame with transparent background, same size as the camera; needed for the 'cutout' shape. */
+  cameraMatte: CanvasImageSource | null
   cameraWidth: number
   cameraHeight: number
 }
@@ -115,9 +117,35 @@ function cameraRect(position: CameraPosition, size: number, width: number, heigh
   return { x: right ? width - s - m : m, y: bottom ? height - s - m : m, w: s, h: s }
 }
 
+/** Draws the background-free presenter standing on the bottom edge of the frame. */
+function drawCutout(ctx: Ctx, project: Project, sources: RenderSources, width: number, height: number): void {
+  const cam = project.settings.camera
+  if (!sources.cameraMatte) return
+  const r = cameraRect(cam.position, cam.size, width, height)
+  if (cam.position.startsWith('bottom')) r.y = height - r.h
+  const k = height / 1080
+  const side = Math.min(sources.cameraWidth, sources.cameraHeight)
+  const sx = (sources.cameraWidth - side) / 2
+  const sy = (sources.cameraHeight - side) / 2
+
+  ctx.save()
+  ctx.shadowColor = 'rgba(0,0,0,0.4)'
+  ctx.shadowBlur = 36 * k
+  ctx.shadowOffsetY = 10 * k
+  // Mirror so the presenter looks natural.
+  ctx.translate(r.x + r.w, r.y)
+  ctx.scale(-1, 1)
+  ctx.drawImage(sources.cameraMatte, sx, sy, side, side, 0, 0, r.w, r.h)
+  ctx.restore()
+}
+
 function drawCamera(ctx: Ctx, project: Project, sources: RenderSources, width: number, height: number): void {
   const cam = project.settings.camera
   if (!sources.camera || !cam.enabled || !sources.cameraWidth) return
+  if (cam.shape === 'cutout') {
+    drawCutout(ctx, project, sources, width, height)
+    return
+  }
   const r = cameraRect(cam.position, cam.size, width, height)
   const radius = cam.shape === 'circle' ? r.w / 2 : r.w * 0.16
   const k = height / 1080

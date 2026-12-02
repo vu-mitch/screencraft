@@ -10,6 +10,9 @@ export const defaultSettings: ProjectSettings = {
   export: { resolution: '1080p', fps: 60, format: 'mp4' }
 }
 
+/** A cut-out presenter needs more room than a bubble to read as a person. */
+export const CUTOUT_SIZE = 0.42
+
 const CLUSTER_GAP = 2.5
 const LEAD_IN = 0.6
 const HOLD_AFTER = 1.6

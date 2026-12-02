@@ -95,7 +95,8 @@ export interface ProjectSettings {
     enabled: boolean
     size: number
     position: CameraPosition
-    shape: 'circle' | 'rounded'
+    /** 'cutout' removes the background so only the presenter is visible. */
+    shape: 'circle' | 'rounded' | 'cutout'
   }
   export: {
     resolution: '720p' | '1080p' | '4k'

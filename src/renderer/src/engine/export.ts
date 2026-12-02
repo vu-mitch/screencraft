@@ -1,6 +1,7 @@
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer'
 import type { Project } from '../../../shared/types'
 import type { Motion } from './motion'
+import { PersonMatte } from './personMatte'
 import { renderFrame } from './render'
 
 const RESOLUTIONS = {
@@ -60,6 +61,7 @@ export async function exportProject(
 
   const screen = await loadVideo(media.screenUrl)
   const camera = media.cameraUrl ? await loadVideo(media.cameraUrl) : null
+  const matte = camera && project.settings.camera.shape === 'cutout' ? await PersonMatte.create() : null
   const canvas = new OffscreenCanvas(width, height)
   const ctx = canvas.getContext('2d')!
 
@@ -87,6 +89,7 @@ export async function exportProject(
       renderFrame(ctx, width, height, t, project, motion, {
         screen,
         camera,
+        cameraMatte: matte && camera ? matte.process(camera, camera.videoWidth, camera.videoHeight, t) : null,
         cameraWidth: camera?.videoWidth ?? 0,
         cameraHeight: camera?.videoHeight ?? 0
       })
@@ -100,6 +103,7 @@ export async function exportProject(
     await encoder.flush()
   } finally {
     if (encoder.state !== 'closed') encoder.close()
+    matte?.close()
     screen.removeAttribute('src')
     camera?.removeAttribute('src')
   }

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CaptureSource, Project, ProjectSummary, RecordingTarget, WindowSource } from '../../../shared/types'
-import { Segmented } from '../editor/controls'
+import { CUTOUT_SIZE } from '../../../shared/defaults'
+import { Segmented, Toggle } from '../editor/controls'
 import { formatDuration } from '../format'
+import { CameraPreview } from './CameraPreview'
 import { startRecording, type ActiveRecording } from './recording'
 
 type Phase = 'idle' | 'countdown' | 'recording' | 'processing'
@@ -22,8 +24,8 @@ export function Recorder({ onOpen }: Props): React.JSX.Element {
   const [mode, setMode] = useState<'screen' | 'windows'>('screen')
   const [windowSources, setWindowSources] = useState<WindowSource[]>([])
   const [selectedWindows, setSelectedWindows] = useState<string[]>([])
+  const [cutout, setCutout] = useState(false)
   const activeRef = useRef<ActiveRecording | null>(null)
-  const cameraPreviewRef = useRef<HTMLVideoElement>(null)
 
   const refreshWindows = useCallback(() => {
     void window.screencraft.listWindows().then((list) => {
@@ -50,17 +52,8 @@ export function Recorder({ onOpen }: Props): React.JSX.Element {
     })
   }, [])
 
-  useEffect(() => {
-    if (!cameraId || phase !== 'idle') return
-    let stream: MediaStream | null = null
-    void navigator.mediaDevices
-      .getUserMedia({ video: { deviceId: { exact: cameraId } } })
-      .then((s) => {
-        stream = s
-        if (cameraPreviewRef.current) cameraPreviewRef.current.srcObject = s
-      })
-    return () => stream?.getTracks().forEach((t) => t.stop())
-  }, [cameraId, phase])
+  const cutoutRef = useRef(cutout)
+  cutoutRef.current = cutout
 
   useEffect(() => {
     return window.screencraft.onStopRequested(async () => {
@@ -69,7 +62,16 @@ export function Recorder({ onOpen }: Props): React.JSX.Element {
       activeRef.current = null
       setPhase('processing')
       try {
-        onOpen(await active.stop())
+        let project = await active.stop()
+        if (project.hasCamera && cutoutRef.current) {
+          const camera = project.settings.camera
+          project = {
+            ...project,
+            settings: { ...project.settings, camera: { ...camera, shape: 'cutout', size: Math.max(camera.size, CUTOUT_SIZE) } }
+          }
+          await window.screencraft.saveProject(project)
+        }
+        onOpen(project)
       } catch (err) {
         setError(String(err))
         setPhase('idle')
@@ -192,8 +194,11 @@ export function Recorder({ onOpen }: Props): React.JSX.Element {
               </option>
             ))}
           </select>
-          {cameraId && <video ref={cameraPreviewRef} className="camera-preview" autoPlay muted playsInline />}
+          {cameraId && (
+            <Toggle label="Mich freistellen (Hintergrund entfernen)" checked={cutout} onChange={setCutout} />
+          )}
         </div>
+        {cameraId && <CameraPreview deviceId={cameraId} cutout={cutout} />}
       </section>
 
       <button className="record-button" disabled={!target} onClick={() => void begin()}>

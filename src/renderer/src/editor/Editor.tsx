@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Project } from '../../../shared/types'
 import { exportProject } from '../engine/export'
 import { buildMotion } from '../engine/motion'
+import { PersonMatte } from '../engine/personMatte'
 import { frameGeometry, renderFrame } from '../engine/render'
 import { formatDuration } from '../format'
 import { Inspector } from './Inspector'
@@ -79,6 +80,23 @@ export function Editor({ initial, onClose }: Props): React.JSX.Element {
   const latest = useRef({ project, motion })
   latest.current = { project, motion }
 
+  const matteRef = useRef<PersonMatte | null>(null)
+  const needsMatte = project.hasCamera && project.settings.camera.enabled && project.settings.camera.shape === 'cutout'
+  useEffect(() => {
+    if (!needsMatte) return
+    let matte: PersonMatte | null = null
+    let cancelled = false
+    void PersonMatte.create().then((m) => {
+      if (cancelled) m.close()
+      else matte = matteRef.current = m
+    })
+    return () => {
+      cancelled = true
+      matteRef.current = null
+      matte?.close()
+    }
+  }, [needsMatte])
+
   const selectedZoom = project.zooms.find((z) => z.id === selectedId) ?? null
 
   useEffect(() => {
@@ -110,9 +128,13 @@ export function Editor({ initial, onClose }: Props): React.JSX.Element {
         }
       }
       setTime(t)
+      const camReady = cam && cam.readyState >= 2 ? cam : null
+      const matte = matteRef.current
       renderFrame(ctx, PREVIEW_W, PREVIEW_H, t, p, m, {
         screen,
-        camera: cam && cam.readyState >= 2 ? cam : null,
+        camera: camReady,
+        cameraMatte:
+          camReady && matte ? matte.process(camReady, camReady.videoWidth, camReady.videoHeight, camReady.currentTime) : null,
         cameraWidth: cam?.videoWidth ?? 0,
         cameraHeight: cam?.videoHeight ?? 0
       })

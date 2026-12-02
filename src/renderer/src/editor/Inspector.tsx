@@ -1,4 +1,4 @@
-import { generateAutoZooms, generateScenes, newId } from '../../../shared/defaults'
+import { CUTOUT_SIZE, generateAutoZooms, generateScenes, newId } from '../../../shared/defaults'
 import type { Project, ProjectSettings, SceneSegment, ZoomSegment } from '../../../shared/types'
 import { GRADIENTS } from '../engine/render'
 import { Section, Segmented, Slider, Toggle } from './controls'
@@ -199,16 +199,25 @@ export function Inspector(props: Props): React.JSX.Element {
         <Section title="Kamera">
           <Toggle label="Kamera anzeigen" checked={settings.camera.enabled}
             onChange={(enabled) => setSettings((s) => ({ ...s, camera: { ...s.camera, enabled } }))} />
-          <Slider label="Größe" value={settings.camera.size} min={0.12} max={0.45} step={0.01} format={percent}
+          <Slider label="Größe" value={settings.camera.size} min={0.12} max={0.7} step={0.01} format={percent}
             onChange={(size) => setSettings((s) => ({ ...s, camera: { ...s.camera, size } }))} />
           <Segmented
             value={settings.camera.shape}
             options={[
               { value: 'circle', label: 'Kreis' },
-              { value: 'rounded', label: 'Abgerundet' }
+              { value: 'rounded', label: 'Abgerundet' },
+              { value: 'cutout', label: 'Freigestellt' }
             ]}
-            onChange={(shape) => setSettings((s) => ({ ...s, camera: { ...s.camera, shape } }))}
+            onChange={(shape) =>
+              setSettings((s) => ({
+                ...s,
+                camera: { ...s.camera, shape, size: shape === 'cutout' ? Math.max(s.camera.size, CUTOUT_SIZE) : s.camera.size }
+              }))
+            }
           />
+          {settings.camera.shape === 'cutout' && (
+            <p className="hint">Nur du bist sichtbar – der Hintergrund wird per KI lokal entfernt.</p>
+          )}
           <Segmented
             value={settings.camera.position}
             options={[
