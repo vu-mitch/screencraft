@@ -1,6 +1,7 @@
-import type { BackgroundStyle, CameraPosition, Project } from '../../../shared/types'
+import type { BackgroundStyle, CameraPosition, NormRect, Project } from '../../../shared/types'
 import { sampleTrack, type Motion } from './motion'
-import { viewportAt, type Viewport } from './zoom'
+import { contentRectAt } from './scenes'
+import { viewportAt } from './zoom'
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
@@ -29,12 +30,19 @@ export interface Rect {
   h: number
 }
 
-/** Where the (unzoomed) screen recording sits inside the output frame. */
-export function screenRect(project: Project, width: number, height: number): Rect {
+export interface FrameGeometry {
+  /** Where the content sits inside the output frame, in output pixels. */
+  rect: Rect
+  /** Part of the recorded screen drawn into `rect`, normalized to the screen. */
+  source: NormRect
+  scale: number
+}
+
+function fitRect(project: Project, content: NormRect, width: number, height: number): Rect {
   const pad = project.settings.padding * height
   const availW = width - pad * 2
   const availH = height - pad * 2
-  const aspect = project.videoWidth / project.videoHeight
+  const aspect = (content.w * project.videoWidth) / (content.h * project.videoHeight)
   let w = availW
   let h = w / aspect
   if (h > availH) {
@@ -42,6 +50,21 @@ export function screenRect(project: Project, width: number, height: number): Rec
     w = h * aspect
   }
   return { x: (width - w) / 2, y: (height - h) / 2, w, h }
+}
+
+export function frameGeometry(t: number, project: Project, motion: Motion, width: number, height: number): FrameGeometry {
+  const content = contentRectAt(t, project, motion.windowRects)
+  const vp = viewportAt(t, project.zooms, motion, content)
+  return {
+    rect: fitRect(project, content, width, height),
+    source: {
+      x: content.x + vp.x * content.w,
+      y: content.y + vp.y * content.h,
+      w: vp.w * content.w,
+      h: vp.h * content.h
+    },
+    scale: vp.scale
+  }
 }
 
 function drawBackground(ctx: Ctx, bg: BackgroundStyle, width: number, height: number): void {
@@ -123,9 +146,12 @@ function drawCamera(ctx: Ctx, project: Project, sources: RenderSources, width: n
   ctx.restore()
 }
 
-/** Maps a normalized source point into output pixels for the given viewport. */
-function toOutput(p: { x: number; y: number }, vp: Viewport, rect: Rect): { x: number; y: number } {
-  return { x: rect.x + ((p.x - vp.x) / vp.w) * rect.w, y: rect.y + ((p.y - vp.y) / vp.h) * rect.h }
+/** Maps a normalized screen point into output pixels. */
+function toOutput(p: { x: number; y: number }, g: FrameGeometry): { x: number; y: number } {
+  return {
+    x: g.rect.x + ((p.x - g.source.x) / g.source.w) * g.rect.w,
+    y: g.rect.y + ((p.y - g.source.y) / g.source.h) * g.rect.h
+  }
 }
 
 export function renderFrame(
@@ -139,8 +165,8 @@ export function renderFrame(
 ): void {
   const { settings } = project
   const k = height / 1080
-  const rect = screenRect(project, width, height)
-  const vp = viewportAt(t, project.zooms, motion)
+  const geometry = frameGeometry(t, project, motion, width, height)
+  const { rect, source } = geometry
   const radius = settings.radius * k
 
   drawBackground(ctx, settings.background, width, height)
@@ -164,22 +190,24 @@ export function renderFrame(
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(
     sources.screen,
-    vp.x * project.videoWidth,
-    vp.y * project.videoHeight,
-    vp.w * project.videoWidth,
-    vp.h * project.videoHeight,
+    source.x * project.videoWidth,
+    source.y * project.videoHeight,
+    source.w * project.videoWidth,
+    source.h * project.videoHeight,
     rect.x,
     rect.y,
     rect.w,
     rect.h
   )
 
-  const zoomBoost = 1 + (vp.scale - 1) * 0.5
+  // Grows with zoom and window crops, but less than the content so it stays a pointer.
+  const magnification = 1 / Math.sqrt(source.w * source.h)
+  const zoomBoost = 1 + (magnification - 1) * 0.5
   if (settings.cursor.clickEffect) {
     for (const click of project.input.clicks) {
       const age = t - click.t
       if (age < 0 || age > 0.5) continue
-      const p = toOutput(click, vp, rect)
+      const p = toOutput(click, geometry)
       const f = age / 0.5
       ctx.beginPath()
       ctx.arc(p.x, p.y, (8 + 30 * f) * k * zoomBoost, 0, Math.PI * 2)
@@ -192,7 +220,7 @@ export function renderFrame(
   }
 
   if (settings.cursor.mode === 'custom' && motion.hasCursor) {
-    const p = toOutput(sampleTrack(motion.cursor, t), vp, rect)
+    const p = toOutput(sampleTrack(motion.cursor, t), geometry)
     const recentClick = project.input.clicks.find((c) => t - c.t >= 0 && t - c.t < 0.15)
     const press = recentClick ? 0.85 : 1
     drawCursor(ctx, p.x, p.y, 20 * settings.cursor.size * k * zoomBoost * press)

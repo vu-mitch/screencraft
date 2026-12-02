@@ -13,7 +13,8 @@ function subscribe(channel: string, listener: (...args: unknown[]) => void): () 
 
 const api: ScreencraftApi = {
   listSources: () => ipcRenderer.invoke('sources:list'),
-  startRecording: (sourceId) => ipcRenderer.invoke('recording:start', sourceId),
+  listWindows: () => ipcRenderer.invoke('windows:list'),
+  startRecording: (target) => ipcRenderer.invoke('recording:start', target),
   finishRecording: (camera) => ipcRenderer.invoke('recording:finish', camera),
   listProjects: () => ipcRenderer.invoke('projects:list'),
   loadProject: (dir) => ipcRenderer.invoke('projects:load', dir),

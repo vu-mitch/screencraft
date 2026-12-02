@@ -1,4 +1,4 @@
-import type { Project } from '../../../shared/types'
+import type { Project, RecordingTarget } from '../../../shared/types'
 
 const MIME_CANDIDATES = ['video/webm;codecs=h264', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
 
@@ -28,7 +28,7 @@ class CameraRecorder {
   }
 }
 
-export async function startRecording(sourceId: string, cameraDeviceId: string | null): Promise<ActiveRecording> {
+export async function startRecording(target: RecordingTarget, cameraDeviceId: string | null): Promise<ActiveRecording> {
   const cameraStream = cameraDeviceId
     ? await navigator.mediaDevices.getUserMedia({
         video: { deviceId: { exact: cameraDeviceId }, width: 1280, height: 720, frameRate: 30 }
@@ -36,7 +36,7 @@ export async function startRecording(sourceId: string, cameraDeviceId: string | 
     : null
 
   try {
-    await window.screencraft.startRecording(sourceId)
+    await window.screencraft.startRecording(target)
   } catch (err) {
     cameraStream?.getTracks().forEach((t) => t.stop())
     throw err

@@ -1,8 +1,8 @@
 import { app } from 'electron'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
-import { defaultSettings, generateAutoZooms } from '../shared/defaults'
-import type { InputTrack, Project, ProjectSummary } from '../shared/types'
+import { defaultSettings, generateAutoZooms, generateScenes } from '../shared/defaults'
+import type { InputTrack, Project, ProjectSummary, TrackedWindow, WindowSample } from '../shared/types'
 import { probe, remuxToMp4, toEditableMp4 } from './ffmpeg'
 
 const PROJECT_FILE = 'project.json'
@@ -25,12 +25,9 @@ export async function createProjectDir(): Promise<{ dir: string; createdAt: stri
   return { dir, createdAt }
 }
 
-/** Shifts input events so t=0 matches the first video frame (ffmpeg needs a moment to start). */
-function alignInput(input: InputTrack, offset: number): InputTrack {
-  return {
-    moves: input.moves.map((m) => ({ ...m, t: m.t - offset })).filter((m) => m.t >= 0),
-    clicks: input.clicks.map((c) => ({ ...c, t: c.t - offset })).filter((c) => c.t >= 0)
-  }
+/** Shifts timed events so t=0 matches the first video frame (ffmpeg needs a moment to start). */
+function shiftTimes<T extends { t: number }>(events: T[], offset: number): T[] {
+  return events.map((e) => ({ ...e, t: e.t - offset })).filter((e) => e.t >= 0)
 }
 
 export async function finalizeProject(opts: {
@@ -39,6 +36,8 @@ export async function finalizeProject(opts: {
   rawScreen: string
   camera: ArrayBuffer | null
   input: InputTrack
+  windows: TrackedWindow[]
+  windowSamples: WindowSample[]
   trackedSeconds: number
 }): Promise<Project> {
   const { dir } = opts
@@ -52,7 +51,9 @@ export async function finalizeProject(opts: {
     await rm(join(dir, 'camera.webm'))
   }
 
-  const input = alignInput(opts.input, Math.max(0, opts.trackedSeconds - video.duration))
+  const offset = Math.max(0, opts.trackedSeconds - video.duration)
+  const input = { moves: shiftTimes(opts.input.moves, offset), clicks: shiftTimes(opts.input.clicks, offset) }
+  const windowSamples = shiftTimes(opts.windowSamples, offset)
   const project: Project = {
     version: 1,
     dir,
@@ -64,7 +65,10 @@ export async function finalizeProject(opts: {
     trim: { start: 0, end: video.duration },
     zooms: generateAutoZooms(input.clicks, video.duration),
     settings: structuredClone(defaultSettings),
-    input
+    input,
+    windows: opts.windows,
+    windowSamples,
+    scenes: generateScenes(windowSamples, opts.windows, video.duration)
   }
   await saveProject(project)
   return project
@@ -77,8 +81,13 @@ export async function saveProject(project: Project): Promise<void> {
 
 export async function loadProject(dir: string): Promise<Project> {
   const full = assertInsideRoot(dir)
-  const project = JSON.parse(await readFile(join(full, PROJECT_FILE), 'utf8')) as Project
-  return { ...project, dir: full }
+  const project = JSON.parse(await readFile(join(full, PROJECT_FILE), 'utf8')) as Omit<
+    Project,
+    'windows' | 'windowSamples' | 'scenes'
+  > &
+    Partial<Project>
+  // Projects recorded before window tracking existed lack these fields.
+  return { windows: [], windowSamples: [], scenes: [], ...project, dir: full }
 }
 
 export async function listProjects(): Promise<ProjectSummary[]> {

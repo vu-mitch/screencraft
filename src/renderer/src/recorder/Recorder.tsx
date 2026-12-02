@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import type { CaptureSource, Project, ProjectSummary } from '../../../shared/types'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CaptureSource, Project, ProjectSummary, RecordingTarget, WindowSource } from '../../../shared/types'
+import { Segmented } from '../editor/controls'
 import { formatDuration } from '../format'
 import { startRecording, type ActiveRecording } from './recording'
 
@@ -18,8 +19,25 @@ export function Recorder({ onOpen }: Props): React.JSX.Element {
   const [countdown, setCountdown] = useState(3)
   const [error, setError] = useState<string | null>(null)
   const [projects, setProjects] = useState<ProjectSummary[]>([])
+  const [mode, setMode] = useState<'screen' | 'windows'>('screen')
+  const [windowSources, setWindowSources] = useState<WindowSource[]>([])
+  const [selectedWindows, setSelectedWindows] = useState<string[]>([])
   const activeRef = useRef<ActiveRecording | null>(null)
   const cameraPreviewRef = useRef<HTMLVideoElement>(null)
+
+  const refreshWindows = useCallback(() => {
+    void window.screencraft.listWindows().then((list) => {
+      setWindowSources(list)
+      setSelectedWindows((prev) => prev.filter((id) => list.some((w) => w.id === id)))
+    })
+  }, [])
+
+  useEffect(() => {
+    if (mode === 'windows') refreshWindows()
+  }, [mode, refreshWindows])
+
+  const toggleWindow = (id: string): void =>
+    setSelectedWindows((prev) => (prev.includes(id) ? prev.filter((w) => w !== id) : [...prev, id]))
 
   useEffect(() => {
     void window.screencraft.listSources().then((s) => {
@@ -59,8 +77,17 @@ export function Recorder({ onOpen }: Props): React.JSX.Element {
     })
   }, [onOpen])
 
+  const target: RecordingTarget | null =
+    mode === 'screen'
+      ? sourceId
+        ? { kind: 'screen', sourceId }
+        : null
+      : selectedWindows.length > 0
+        ? { kind: 'windows', sourceIds: selectedWindows }
+        : null
+
   async function begin(): Promise<void> {
-    if (!sourceId) return
+    if (!target) return
     setError(null)
     setPhase('countdown')
     for (let i = 3; i > 0; i--) {
@@ -68,7 +95,7 @@ export function Recorder({ onOpen }: Props): React.JSX.Element {
       await new Promise((r) => setTimeout(r, 1000))
     }
     try {
-      activeRef.current = await startRecording(sourceId, cameraId || null)
+      activeRef.current = await startRecording(target, cameraId || null)
       setPhase('recording')
     } catch (err) {
       setError(String(err))
@@ -97,19 +124,61 @@ export function Recorder({ onOpen }: Props): React.JSX.Element {
       </header>
 
       <section>
-        <h2>1. Bildschirm wählen</h2>
-        <div className="source-grid">
-          {sources.map((s) => (
-            <button
-              key={s.id}
-              className={`source ${s.id === sourceId ? 'selected' : ''}`}
-              onClick={() => setSourceId(s.id)}
-            >
-              <img src={s.thumbnail} alt="" />
-              <span>{s.name}</span>
+        <h2>1. Was soll aufgenommen werden?</h2>
+        <div className="mode-row">
+          <Segmented<'screen' | 'windows'>
+            value={mode}
+            options={[
+              { value: 'screen', label: 'Ganzer Bildschirm' },
+              { value: 'windows', label: 'Fenster' }
+            ]}
+            onChange={setMode}
+          />
+          {mode === 'windows' && (
+            <button onClick={refreshWindows} title="Fensterliste aktualisieren">
+              ↻ Aktualisieren
             </button>
-          ))}
+          )}
         </div>
+
+        {mode === 'screen' ? (
+          <div className="source-grid">
+            {sources.map((s) => (
+              <button
+                key={s.id}
+                className={`source ${s.id === sourceId ? 'selected' : ''}`}
+                onClick={() => setSourceId(s.id)}
+              >
+                <img src={s.thumbnail} alt="" />
+                <span>{s.name}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <>
+            <p className="hint">
+              Wähle ein oder mehrere Fenster, z. B. deine App und ein PDF. Wechsle während der Aufnahme einfach per
+              Klick oder Alt+Tab – das Video folgt automatisch dem aktiven Fenster und blendet weich über. Das erste
+              Fenster wird beim Start nach vorne geholt.
+            </p>
+            <div className="source-grid">
+              {windowSources.map((w) => {
+                const order = selectedWindows.indexOf(w.id)
+                return (
+                  <button
+                    key={w.id}
+                    className={`source ${order !== -1 ? 'selected' : ''}`}
+                    onClick={() => toggleWindow(w.id)}
+                  >
+                    {order !== -1 && <span className="order-badge">{order + 1}</span>}
+                    <img src={w.thumbnail} alt="" />
+                    <span className="source-name">{w.name}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </>
+        )}
       </section>
 
       <section>
@@ -127,7 +196,7 @@ export function Recorder({ onOpen }: Props): React.JSX.Element {
         </div>
       </section>
 
-      <button className="record-button" disabled={!sourceId} onClick={() => void begin()}>
+      <button className="record-button" disabled={!target} onClick={() => void begin()}>
         <span className="dot" /> Aufnahme starten
       </button>
       {error && <p className="error">{error}</p>}

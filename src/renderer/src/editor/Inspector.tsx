@@ -1,18 +1,98 @@
-import { generateAutoZooms } from '../../../shared/defaults'
-import type { Project, ProjectSettings, ZoomSegment } from '../../../shared/types'
+import { generateAutoZooms, generateScenes, newId } from '../../../shared/defaults'
+import type { Project, ProjectSettings, SceneSegment, ZoomSegment } from '../../../shared/types'
 import { GRADIENTS } from '../engine/render'
 import { Section, Segmented, Slider, Toggle } from './controls'
+import { windowColor, windowLabel } from './windowStyle'
 
 interface Props {
   project: Project
+  time: number
   selectedZoom: ZoomSegment | null
+  selectedScene: SceneSegment | null
   update(fn: (p: Project) => Project): void
-  onSelect(id: string | null): void
+  onSelectZoom(id: string | null): void
+  onSelectScene(id: string | null): void
 }
 
 const percent = (v: number): string => `${Math.round(v * 100)} %`
+const MIN_SCENE = 0.5
 
-export function Inspector({ project, selectedZoom, update, onSelect }: Props): React.JSX.Element {
+function SceneSection({ project, time, selectedScene, update, onSelectScene }: Props): React.JSX.Element | null {
+  const { scenes, windows } = project
+  if (windows.length === 0) return null
+
+  if (!selectedScene) {
+    return (
+      <Section title="Fenster-Szenen">
+        <p className="hint">
+          Die farbige Spur zeigt, welches Fenster wann zu sehen ist. Klicke eine Szene an, um das Fenster zu ändern
+          oder sie zu teilen. Ziehe die Grenzen, um den Wechsel zu verschieben.
+        </p>
+        <button
+          onClick={() => update((p) => ({ ...p, scenes: generateScenes(p.windowSamples, p.windows, p.duration) }))}
+        >
+          Szenen aus Fensterwechseln neu erzeugen
+        </button>
+      </Section>
+    )
+  }
+
+  const index = scenes.findIndex((s) => s.id === selectedScene.id)
+  const canSplit = time > selectedScene.start + MIN_SCENE && time < selectedScene.end - MIN_SCENE
+
+  const setWindow = (windowId: string | null): void =>
+    update((p) => ({ ...p, scenes: p.scenes.map((s) => (s.id === selectedScene.id ? { ...s, windowId } : s)) }))
+
+  const split = (): void => {
+    const second: SceneSegment = { ...selectedScene, id: newId(), start: time }
+    update((p) => ({
+      ...p,
+      scenes: p.scenes.flatMap((s) => (s.id === selectedScene.id ? [{ ...s, end: time }, second] : [s]))
+    }))
+    onSelectScene(second.id)
+  }
+
+  const remove = (): void => {
+    update((p) => ({
+      ...p,
+      scenes: p.scenes
+        .map((s, i) => {
+          if (index > 0 && i === index - 1) return { ...s, end: selectedScene.end }
+          if (index === 0 && i === 1) return { ...s, start: 0 }
+          return s
+        })
+        .filter((s) => s.id !== selectedScene.id)
+    }))
+    onSelectScene(null)
+  }
+
+  return (
+    <Section title="Ausgewählte Szene">
+      <div className="window-choices">
+        {[...windows.map((w) => w.id), null].map((id) => (
+          <button
+            key={id ?? 'screen'}
+            className={selectedScene.windowId === id ? 'active' : ''}
+            onClick={() => setWindow(id)}
+          >
+            <span className="window-dot" style={{ background: windowColor(windows, id) }} />
+            {windowLabel(windows, id)}
+          </button>
+        ))}
+      </div>
+      <button disabled={!canSplit} onClick={split}>
+        An Abspielposition teilen
+      </button>
+      <button className="danger" disabled={scenes.length < 2} onClick={remove}>
+        Szene entfernen
+      </button>
+    </Section>
+  )
+}
+
+export function Inspector(props: Props): React.JSX.Element {
+  const { project, selectedZoom, update } = props
+  const onSelect = props.onSelectZoom
   const { settings } = project
 
   const setSettings = (patch: (s: ProjectSettings) => ProjectSettings): void =>
@@ -23,6 +103,7 @@ export function Inspector({ project, selectedZoom, update, onSelect }: Props): R
 
   return (
     <aside className="inspector">
+      <SceneSection {...props} />
       {selectedZoom ? (
         <Section title="Ausgewählter Zoom">
           <Slider

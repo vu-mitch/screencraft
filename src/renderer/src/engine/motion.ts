@@ -1,4 +1,5 @@
-import type { InputTrack, MouseSample } from '../../../shared/types'
+import type { MouseSample, Project } from '../../../shared/types'
+import { buildWindowRects, type WindowRects } from './scenes'
 
 const GRID_HZ = 120
 const CAMERA_OMEGA = 3.2
@@ -13,6 +14,7 @@ export interface Motion {
   hasCursor: boolean
   cursor: Float32Array
   focus: Float32Array
+  windowRects: WindowRects
 }
 
 function rawPositionAt(moves: MouseSample[], t: number): Point {
@@ -51,12 +53,17 @@ function simulateSpring(target: Float32Array, omega: number): Float32Array {
   return out
 }
 
-export function buildMotion(input: InputTrack, duration: number, smoothing: number): Motion {
+export function buildMotion(
+  project: Pick<Project, 'input' | 'duration' | 'windows' | 'windowSamples'>,
+  smoothing: number
+): Motion {
+  const { input, duration } = project
+  const windowRects = buildWindowRects(project.windowSamples, project.windows, duration)
   const steps = Math.max(2, Math.ceil(duration * GRID_HZ) + 1)
   const raw = new Float32Array(steps * 2)
   if (input.moves.length === 0) {
     raw.fill(0.5)
-    return { hasCursor: false, cursor: raw, focus: raw }
+    return { hasCursor: false, cursor: raw, focus: raw, windowRects }
   }
   for (let i = 0; i < steps; i++) {
     const p = rawPositionAt(input.moves, i / GRID_HZ)
@@ -65,7 +72,7 @@ export function buildMotion(input: InputTrack, duration: number, smoothing: numb
   }
   const cursorOmega = 60 - smoothing * 50
   const cursor = smoothing <= 0.01 ? raw : simulateSpring(raw, cursorOmega)
-  return { hasCursor: true, cursor, focus: simulateSpring(raw, CAMERA_OMEGA) }
+  return { hasCursor: true, cursor, focus: simulateSpring(raw, CAMERA_OMEGA), windowRects }
 }
 
 export function sampleTrack(track: Float32Array, t: number): Point {

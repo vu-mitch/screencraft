@@ -1,12 +1,23 @@
-import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, screen, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  desktopCapturer,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  screen,
+  shell,
+  type Display
+} from 'electron'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { rm, writeFile } from 'node:fs/promises'
-import type { CaptureSource, Project } from '../shared/types'
+import type { CaptureSource, Project, RecordingTarget, TrackedWindow, WindowSource } from '../shared/types'
 import { mp4ToGif } from './ffmpeg'
 import { createProjectDir, finalizeProject, listProjects, loadProject, readMedia, saveProject } from './projects'
 import { prepareScreenRecorder, ScreenRecorder } from './screenRecorder'
-import { InputTracker } from './tracker'
+import { InputTracker, type TrackedHwnd } from './tracker'
+import { bringToFront, hwndFromSourceId, windowBounds } from './win32'
 
 const STOP_SHORTCUT = 'CommandOrControl+Shift+2'
 
@@ -14,7 +25,7 @@ let mainWindow: BrowserWindow | null = null
 let toolbarWindow: BrowserWindow | null = null
 const tracker = new InputTracker()
 const screenRecorder = new ScreenRecorder()
-let activeRecording: { dir: string; createdAt: string; rawScreen: string } | null = null
+let activeRecording: { dir: string; createdAt: string; rawScreen: string; windows: TrackedWindow[] } | null = null
 
 function loadPage(win: BrowserWindow, page: 'index.html' | 'toolbar.html'): void {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
@@ -42,9 +53,8 @@ function createMainWindow(): void {
   mainWindow.on('closed', () => (mainWindow = null))
 }
 
-function showToolbar(displayId: string): void {
-  const display = screen.getAllDisplays().find((d) => String(d.id) === displayId)
-  const area = (display ?? screen.getPrimaryDisplay()).workArea
+function showToolbar(display: Display): void {
+  const area = display.workArea
   const width = 240
   toolbarWindow = new BrowserWindow({
     width,
@@ -67,10 +77,12 @@ function requestStop(): void {
   mainWindow?.webContents.send('recording:stop-requested')
 }
 
-function setRecordingUi(recording: boolean, displayId = ''): void {
+function setRecordingUi(recording: true, display: Display): void
+function setRecordingUi(recording: false): void
+function setRecordingUi(recording: boolean, display?: Display): void {
   if (recording) {
     mainWindow?.minimize()
-    showToolbar(displayId)
+    showToolbar(display!)
     globalShortcut.register(STOP_SHORTCUT, requestStop)
   } else {
     globalShortcut.unregister(STOP_SHORTCUT)
@@ -81,19 +93,54 @@ function setRecordingUi(recording: boolean, displayId = ''): void {
   }
 }
 
-async function startRecording(sourceId: string): Promise<void> {
-  const sources = await desktopCapturer.getSources({ types: ['screen'] })
-  const source = sources.find((s) => s.id === sourceId)
-  if (!source) throw new Error(`Unbekannter Bildschirm ${sourceId}`)
+interface ResolvedTarget {
+  display: Display
+  windows: (TrackedWindow & TrackedHwnd)[]
+}
+
+async function resolveTarget(target: RecordingTarget): Promise<ResolvedTarget> {
+  switch (target.kind) {
+    case 'screen': {
+      const sources = await desktopCapturer.getSources({ types: ['screen'] })
+      const source = sources.find((s) => s.id === target.sourceId)
+      if (!source) throw new Error(`Unbekannter Bildschirm ${target.sourceId}`)
+      const display = screen.getAllDisplays().find((d) => String(d.id) === source.display_id)
+      return { display: display ?? screen.getPrimaryDisplay(), windows: [] }
+    }
+    case 'windows': {
+      if (target.sourceIds.length === 0) throw new Error('Kein Fenster ausgewählt')
+      const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } })
+      const windows = target.sourceIds.map((id) => ({
+        id,
+        name: sources.find((s) => s.id === id)?.name ?? 'Fenster',
+        hwnd: hwndFromSourceId(id)
+      }))
+      bringToFront(windows[0].hwnd)
+      const bounds = windowBounds(windows[0].hwnd)
+      const display = bounds
+        ? screen.getDisplayMatching(screen.screenToDipRect(null, bounds))
+        : screen.getPrimaryDisplay()
+      return { display, windows }
+    }
+    default: {
+      const exhaustive: never = target
+      throw new Error(`Unbekanntes Aufnahmeziel ${JSON.stringify(exhaustive)}`)
+    }
+  }
+}
+
+async function startRecording(target: RecordingTarget): Promise<void> {
+  const { display, windows } = await resolveTarget(target)
   // Assumes Desktop Duplication enumerates outputs in the same order as Electron's displays.
-  const outputIndex = Math.max(0, screen.getAllDisplays().findIndex((d) => String(d.id) === source.display_id))
+  const outputIndex = Math.max(0, screen.getAllDisplays().findIndex((d) => d.id === display.id))
 
   const { dir, createdAt } = await createProjectDir()
   const rawScreen = join(dir, 'screen-raw.mkv')
-  setRecordingUi(true, source.display_id)
+  setRecordingUi(true, display)
+  if (windows.length > 0) bringToFront(windows[0].hwnd)
   // Let the minimize animation finish so the main window is not in the first frames.
   await new Promise((r) => setTimeout(r, 350))
-  tracker.start(source.display_id)
+  tracker.start(display, windows)
   try {
     await screenRecorder.start(outputIndex, rawScreen)
   } catch (err) {
@@ -101,7 +148,7 @@ async function startRecording(sourceId: string): Promise<void> {
     setRecordingUi(false)
     throw err
   }
-  activeRecording = { dir, createdAt, rawScreen }
+  activeRecording = { dir, createdAt, rawScreen, windows: windows.map(({ id, name }) => ({ id, name })) }
 }
 
 async function finishRecording(camera: ArrayBuffer | null): Promise<Project> {
@@ -109,9 +156,9 @@ async function finishRecording(camera: ArrayBuffer | null): Promise<Project> {
   if (!recording) throw new Error('Keine aktive Aufnahme')
   activeRecording = null
   await screenRecorder.stop()
-  const { track, elapsed } = tracker.stop()
+  const { track, windowSamples, elapsed } = tracker.stop()
   setRecordingUi(false)
-  return finalizeProject({ ...recording, camera, input: track, trackedSeconds: elapsed })
+  return finalizeProject({ ...recording, camera, input: track, windowSamples, trackedSeconds: elapsed })
 }
 
 function registerIpc(): void {
@@ -128,7 +175,18 @@ function registerIpc(): void {
     }))
   })
 
-  ipcMain.handle('recording:start', (_e, sourceId: string) => startRecording(sourceId))
+  ipcMain.handle('windows:list', async (): Promise<WindowSource[]> => {
+    const own = new Set(BrowserWindow.getAllWindows().map((w) => w.getMediaSourceId()))
+    const sources = await desktopCapturer.getSources({
+      types: ['window'],
+      thumbnailSize: { width: 400, height: 250 }
+    })
+    return sources
+      .filter((s) => s.name.trim() && !own.has(s.id) && !s.thumbnail.isEmpty())
+      .map((s) => ({ id: s.id, name: s.name, thumbnail: s.thumbnail.toDataURL() }))
+  })
+
+  ipcMain.handle('recording:start', (_e, target: RecordingTarget) => startRecording(target))
   ipcMain.handle('recording:finish', (_e, camera: ArrayBuffer | null) => finishRecording(camera))
   ipcMain.on('recording:request-stop', requestStop)
 

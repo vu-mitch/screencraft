@@ -158,6 +158,51 @@ kbd {
   box-shadow: 0 0 0 2px var(--accent);
 }
 
+.source {
+  position: relative;
+}
+
+.source img {
+  aspect-ratio: 16 / 10;
+  object-fit: contain;
+  background: #0b0b0e;
+}
+
+.source-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order-badge {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+.mode-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.mode-row .segmented {
+  width: 320px;
+}
+
+.home .hint {
+  margin-bottom: 12px;
+}
+
 .camera-row {
   display: flex;
   align-items: center;
@@ -440,6 +485,51 @@ kbd {
 
 .tl-zoom.selected {
   box-shadow: 0 0 0 2px #fff;
+}
+
+.tl-scene {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  overflow: hidden;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.tl-scene.selected {
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.window-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.window-choices button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.window-choices button.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.window-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
 }
 
 .tl-label {

@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Project } from '../../../shared/types'
 import { exportProject } from '../engine/export'
 import { buildMotion } from '../engine/motion'
-import { renderFrame, screenRect } from '../engine/render'
-import { viewportAt } from '../engine/zoom'
+import { frameGeometry, renderFrame } from '../engine/render'
 import { formatDuration } from '../format'
 import { Inspector } from './Inspector'
 import { Timeline } from './Timeline'
@@ -50,6 +49,15 @@ function isTypingTarget(target: EventTarget | null): boolean {
 export function Editor({ initial, onClose }: Props): React.JSX.Element {
   const { project, update, undo, redo } = useProjectHistory(initial)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null)
+  const selectZoom = useCallback((id: string | null) => {
+    setSelectedId(id)
+    if (id) setSelectedSceneId(null)
+  }, [])
+  const selectScene = useCallback((id: string | null) => {
+    setSelectedSceneId(id)
+    if (id) setSelectedId(null)
+  }, [])
   const [time, setTime] = useState(initial.trim.start)
   const [playing, setPlaying] = useState(false)
   const [exportState, setExportState] = useState<ExportState>({ phase: 'idle' })
@@ -61,9 +69,11 @@ export function Editor({ initial, onClose }: Props): React.JSX.Element {
   const cameraRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
+  const { input, duration, windows, windowSamples } = project
+  const smoothing = project.settings.cursor.smoothing
   const motion = useMemo(
-    () => buildMotion(project.input, project.duration, project.settings.cursor.smoothing),
-    [project.input, project.duration, project.settings.cursor.smoothing]
+    () => buildMotion({ input, duration, windows, windowSamples }, smoothing),
+    [input, duration, windows, windowSamples, smoothing]
   )
 
   const latest = useRef({ project, motion })
@@ -164,15 +174,13 @@ export function Editor({ initial, onClose }: Props): React.JSX.Element {
     const bounds = e.currentTarget.getBoundingClientRect()
     const px = ((e.clientX - bounds.left) / bounds.width) * PREVIEW_W
     const py = ((e.clientY - bounds.top) / bounds.height) * PREVIEW_H
-    const rect = screenRect(project, PREVIEW_W, PREVIEW_H)
+    const { rect, source } = frameGeometry(time, project, motion, PREVIEW_W, PREVIEW_H)
     const u = (px - rect.x) / rect.w
     const v = (py - rect.y) / rect.h
     if (u < 0 || u > 1 || v < 0 || v > 1) return
-    const vp = viewportAt(time, project.zooms, motion)
-    update((p) => ({
-      ...p,
-      zooms: p.zooms.map((z) => (z.id === selectedZoom.id ? { ...z, x: vp.x + u * vp.w, y: vp.y + v * vp.h } : z))
-    }))
+    const x = source.x + u * source.w
+    const y = source.y + v * source.h
+    update((p) => ({ ...p, zooms: p.zooms.map((z) => (z.id === selectedZoom.id ? { ...z, x, y } : z)) }))
   }
 
   async function runExport(): Promise<void> {
@@ -223,7 +231,15 @@ export function Editor({ initial, onClose }: Props): React.JSX.Element {
             </span>
           </div>
         </div>
-        <Inspector project={project} selectedZoom={selectedZoom} update={update} onSelect={setSelectedId} />
+        <Inspector
+          project={project}
+          time={time}
+          selectedZoom={selectedZoom}
+          selectedScene={project.scenes.find((s) => s.id === selectedSceneId) ?? null}
+          update={update}
+          onSelectZoom={selectZoom}
+          onSelectScene={selectScene}
+        />
       </div>
 
       <Timeline
@@ -231,12 +247,17 @@ export function Editor({ initial, onClose }: Props): React.JSX.Element {
         time={time}
         trim={project.trim}
         zooms={project.zooms}
+        scenes={project.scenes}
+        windows={project.windows}
         clicks={project.input.clicks}
         selectedId={selectedId}
+        selectedSceneId={selectedSceneId}
         onSeek={seek}
         onTrim={(trim) => update((p) => ({ ...p, trim }))}
         onZooms={(zooms) => update((p) => ({ ...p, zooms }))}
-        onSelect={setSelectedId}
+        onScenes={(scenes) => update((p) => ({ ...p, scenes }))}
+        onSelect={selectZoom}
+        onSelectScene={selectScene}
       />
 
       {screenUrl && <video ref={screenRef} src={screenUrl} muted preload="auto" onLoadedMetadata={onMetadata} hidden />}

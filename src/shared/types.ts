@@ -5,6 +5,44 @@ export interface CaptureSource {
   thumbnail: string
 }
 
+export interface WindowSource {
+  id: string
+  name: string
+  thumbnail: string
+}
+
+export type RecordingTarget =
+  | { kind: 'screen'; sourceId: string }
+  | { kind: 'windows'; sourceIds: string[] }
+
+/** Rectangle normalized to the recorded monitor (0..1). */
+export interface NormRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface TrackedWindow {
+  id: string
+  name: string
+}
+
+/** Bounds of every tracked window at time t; null while minimized or closed. */
+export interface WindowSample {
+  t: number
+  focused: string | null
+  rects: Record<string, NormRect | null>
+}
+
+/** Which window the video shows during [start, end]; windowId null shows the whole screen. */
+export interface SceneSegment {
+  id: string
+  start: number
+  end: number
+  windowId: string | null
+}
+
 /** Mouse position normalized to the recorded display (0..1), t in seconds since recording start. */
 export interface MouseSample {
   t: number
@@ -78,6 +116,10 @@ export interface Project {
   zooms: ZoomSegment[]
   settings: ProjectSettings
   input: InputTrack
+  /** Empty for full-screen recordings. */
+  windows: TrackedWindow[]
+  windowSamples: WindowSample[]
+  scenes: SceneSegment[]
 }
 
 export interface ProjectSummary {
@@ -88,8 +130,9 @@ export interface ProjectSummary {
 
 export interface ScreencraftApi {
   listSources(): Promise<CaptureSource[]>
+  listWindows(): Promise<WindowSource[]>
   /** Minimizes the app, shows the stop toolbar and resolves once the first frame is captured. */
-  startRecording(sourceId: string): Promise<void>
+  startRecording(target: RecordingTarget): Promise<void>
   finishRecording(camera: ArrayBuffer | null): Promise<Project>
   listProjects(): Promise<ProjectSummary[]>
   loadProject(dir: string): Promise<Project>

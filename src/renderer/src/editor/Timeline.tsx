@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { newId } from '../../../shared/defaults'
-import type { ClickEvent, ZoomSegment } from '../../../shared/types'
+import type { ClickEvent, SceneSegment, TrackedWindow, ZoomSegment } from '../../../shared/types'
 import { formatDuration } from '../format'
+import { windowColor, windowLabel } from './windowStyle'
 
 const MIN_SEGMENT = 0.5
 const TICK_STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120]
@@ -11,18 +12,25 @@ interface Props {
   time: number
   trim: { start: number; end: number }
   zooms: ZoomSegment[]
+  scenes: SceneSegment[]
+  windows: TrackedWindow[]
   clicks: ClickEvent[]
   selectedId: string | null
+  selectedSceneId: string | null
   onSeek(t: number): void
   onTrim(trim: { start: number; end: number }): void
   onZooms(zooms: ZoomSegment[]): void
+  onScenes(scenes: SceneSegment[]): void
   onSelect(id: string | null): void
+  onSelectScene(id: string | null): void
 }
 
 type Drag =
   | { kind: 'seek' }
   | { kind: 'trim'; edge: 'start' | 'end' }
   | { kind: 'zoom'; edge: 'move' | 'start' | 'end'; startX: number; orig: ZoomSegment }
+  /** Boundary between scenes[index - 1] and scenes[index]. */
+  | { kind: 'scene'; index: number }
 
 function clamp(v: number, min: number, max: number): number {
   return Math.min(Math.max(v, min), max)
@@ -41,7 +49,7 @@ function neighborBounds(zooms: ZoomSegment[], from: number, to: number, excludeI
 }
 
 export function Timeline(props: Props): React.JSX.Element {
-  const { duration, time, trim, zooms, clicks, selectedId } = props
+  const { duration, time, trim, zooms, scenes, windows, clicks, selectedId, selectedSceneId } = props
   const containerRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<Drag | null>(null)
   const [width, setWidth] = useState(800)
@@ -99,6 +107,17 @@ export function Timeline(props: Props): React.JSX.Element {
         props.onZooms(zooms.map((z) => (z.id === orig.id ? { ...z, start, end } : z)))
         break
       }
+      case 'scene': {
+        const before = scenes[drag.index - 1]
+        const after = scenes[drag.index]
+        const boundary = clamp(t, before.start + MIN_SEGMENT, after.end - MIN_SEGMENT)
+        props.onScenes(
+          scenes.map((s, i) =>
+            i === drag.index - 1 ? { ...s, end: boundary } : i === drag.index ? { ...s, start: boundary } : s
+          )
+        )
+        break
+      }
       default: {
         const exhaustive: never = drag
         throw new Error(`Unhandled drag ${JSON.stringify(exhaustive)}`)
@@ -153,6 +172,28 @@ export function Timeline(props: Props): React.JSX.Element {
           <span key={i} className="tl-click" style={{ left: x(c.t) }} />
         ))}
       </div>
+
+      {scenes.length > 0 && (
+        <div className="tl-track tl-scenes">
+          {scenes.map((s, i) => (
+            <div
+              key={s.id}
+              className={`tl-scene ${s.id === selectedSceneId ? 'selected' : ''}`}
+              style={{ left: x(s.start), width: x(s.end - s.start), background: windowColor(windows, s.windowId) }}
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                props.onSelectScene(s.id)
+              }}
+              title={windowLabel(windows, s.windowId)}
+            >
+              {i > 0 && (
+                <div className="tl-handle left" onPointerDown={(e) => beginDrag(e, { kind: 'scene', index: i })} />
+              )}
+              <span className="tl-label">{windowLabel(windows, s.windowId)}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div
         className="tl-track tl-zooms"

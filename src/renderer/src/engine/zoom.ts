@@ -1,19 +1,16 @@
-import type { ZoomSegment } from '../../../shared/types'
+import type { NormRect, ZoomSegment } from '../../../shared/types'
+import { easeInOutCubic } from './easing'
 import { sampleTrack, type Motion, type Point } from './motion'
 
 const MAX_TRANSITION = 0.8
 
-/** Visible part of the source video in normalized coordinates. */
+/** Visible part of the content rect, in coordinates relative to that rect (0..1). */
 export interface Viewport {
   x: number
   y: number
   w: number
   h: number
   scale: number
-}
-
-function easeInOutCubic(x: number): number {
-  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2
 }
 
 function segmentAmount(seg: ZoomSegment, t: number): number {
@@ -28,7 +25,8 @@ function clamp(v: number, min: number, max: number): number {
   return Math.min(Math.max(v, min), max)
 }
 
-export function viewportAt(t: number, zooms: ZoomSegment[], motion: Motion): Viewport {
+/** `content` is the shown part of the screen; zoom focus points are given in screen coordinates. */
+export function viewportAt(t: number, zooms: ZoomSegment[], motion: Motion, content: NormRect): Viewport {
   let active: ZoomSegment | null = null
   let amount = 0
   for (const seg of zooms) {
@@ -43,9 +41,11 @@ export function viewportAt(t: number, zooms: ZoomSegment[], motion: Motion): Vie
   const scale = 1 + (active.scale - 1) * amount
   const focus: Point =
     active.mode === 'follow' && motion.hasCursor ? sampleTrack(motion.focus, t) : active
+  const fx = (focus.x - content.x) / content.w
+  const fy = (focus.y - content.y) / content.h
   const w = 1 / scale
   const h = 1 / scale
-  const cx = clamp(focus.x, w / 2, 1 - w / 2)
-  const cy = clamp(focus.y, h / 2, 1 - h / 2)
+  const cx = clamp(fx, w / 2, 1 - w / 2)
+  const cy = clamp(fy, h / 2, 1 - h / 2)
   return { x: cx - w / 2, y: cy - h / 2, w, h, scale }
 }
