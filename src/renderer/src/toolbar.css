@@ -1,0 +1,52 @@
+html,
+body.toolbar-body {
+  margin: 0;
+  background: transparent;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  overflow: hidden;
+}
+
+.toolbar {
+  -webkit-app-region: drag;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  margin: 6px;
+  padding: 0 8px 0 16px;
+  border-radius: 22px;
+  background: rgba(20, 20, 24, 0.92);
+  color: #fff;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.rec-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff3b30;
+  animation: pulse 1.2s infinite;
+}
+
+#timer {
+  flex: 1;
+}
+
+#stop {
+  -webkit-app-region: no-drag;
+  border: 0;
+  border-radius: 16px;
+  padding: 7px 16px;
+  background: #ff3b30;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
