@@ -9,7 +9,32 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
+    "dist": "electron-vite build && electron-builder --win portable",
     "postinstall": "node scripts/copy-mediapipe.mjs"
+  },
+  "build": {
+    "appId": "app.screencraft",
+    "productName": "Screencraft",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*"
+    ],
+    "asarUnpack": [
+      "**/ffmpeg-static/**",
+      "**/uiohook-napi/**",
+      "**/koffi/**",
+      "**/*.node"
+    ],
+    "win": {
+      "target": "portable",
+      "executableName": "Screencraft",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "Screencraft.exe"
+    }
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.2.3",
@@ -26,6 +51,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
